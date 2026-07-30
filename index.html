@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Cart Summary with Promo + Firebase</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 p-6">
+  <div class="max-w-md mx-auto">
+
+    <!-- Hidden/subtotal source: replace value with your real subtotal from backend -->
+    <input type="hidden" id="cartSubtotal" value="1500">
+
+    <!-- Cart Summary -->
+    <div class="border-t p-5 bg-gray-50">
+
+        <!-- Promo Code -->
+        <label class="block text-sm font-semibold mb-2">
+            Promo Code
+        </label>
+
+        <div class="flex gap-2">
+            <input
+                type="text"
+                id="promoCode"
+                placeholder="Enter DISCOUNT10"
+                class="flex-1 border rounded-lg px-3 py-2">
+
+            <button
+                id="applyPromo"
+                class="bg-blue-600 text-white px-4 rounded-lg hover:bg-blue-700">
+                Apply
+            </button>
+        </div>
+
+        <p id="promoMessage"
+           class="text-sm mt-2"></p>
+
+        <div class="space-y-2 mt-5">
+
+            <div class="flex justify-between">
+                <span>Subtotal</span>
+                <span id="totalPrice">₹0</span>
+            </div>
+
+            <div class="flex justify-between text-green-600">
+                <span>Discount</span>
+                <span id="discountAmount">₹0</span>
+            </div>
+
+            <hr>
+
+            <div class="flex justify-between text-xl font-bold">
+                <span>Payable</span>
+                <span id="finalPrice">₹0</span>
+            </div>
+
+        </div>
+
+    </div>
+
+  </div>
+
+  <!-- Firebase (modular) usage via ES module imports -->
+  <script type="module">
+    // NOTE: Replace the firebaseConfig below with your project's config
+    // (from Firebase console: Project settings -> SDK setup)
+    const firebaseConfig = {
+        apiKey: "AIzaSyBELtIumsi6JNXd7OGq60XVrawRJTjsrHc",
+  authDomain: "online-voting-system-acb5f.firebaseapp.com",
+  databaseURL: "https://online-voting-system-acb5f-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "online-voting-system-acb5f",
+  storageBucket: "online-voting-system-acb5f.firebasestorage.app",
+  messagingSenderId: "703843133545",
+  appId: "1:703843133545:web:0997bc6da39578839f5af8",
+    };
+
+    // Import only what's needed from the CDN
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-app.js";
+    import { getFirestore, doc, getDoc, collection, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore.js";
+    import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-auth.js";
+
+    // Initialize Firebase
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    const auth = getAuth(app);
+
+    // DOM refs
+    const subtotalInput = document.getElementById('cartSubtotal');
+    const totalPriceEl = document.getElementById('totalPrice');
+    const discountAmountEl = document.getElementById('discountAmount');
+    const finalPriceEl = document.getElementById('finalPrice');
+    const promoInput = document.getElementById('promoCode');
+    const applyBtn = document.getElementById('applyPromo');
+    const promoMsg = document.getElementById('promoMessage');
+
+    // Read subtotal (fallback: parse displayed total if hidden input not set)
+    function readSubtotal() {
+      const hidden = parseFloat(subtotalInput.value);
+      if (!isNaN(hidden)) return Math.max(0, Math.round(hidden));
+      // fallback: parse from displayed element like "₹1,500"
+      const displayed = totalPriceEl.textContent.replace(/[^0-9.-]/g, '');
+      const parsed = parseFloat(displayed);
+      return isNaN(parsed) ? 0 : Math.max(0, Math.round(parsed));
+    }
+
+    // Format rupees without decimals, e.g. "₹1,500"
+    function formatINR(value) {
+      return '₹' + Number(value).toLocaleString('en-IN',{maximumFractionDigits:0});
+    }
+
+    function updateAmounts(subtotal, discount, finalAmount) {
+      totalPriceEl.textContent = formatINR(subtotal);
+      discountAmountEl.textContent = formatINR(discount);
+      finalPriceEl.textContent = formatINR(finalAmount);
+    }
+
+    function showMessage(text, classes = 'text-gray-600') {
+      promoMsg.textContent = text;
+      promoMsg.className = `text-sm mt-2 ${classes}`;
+    }
+
+    // Fetch promo document from Firestore collection "promos".
+    // Document id should be the promo code (uppercased) for easy lookup.
+    async function fetchPromoFromFirestore(code) {
+      try {
+        const
